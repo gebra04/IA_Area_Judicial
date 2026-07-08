@@ -8,3 +8,10 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Dados do usuário / gerados em runtime (nunca versionar)
+config.json
+cache/
+saida/
+*.spec
+

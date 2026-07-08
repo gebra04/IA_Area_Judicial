@@ -1,0 +1,35 @@
+name: Build Windows
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências
+        run: uv sync --all-groups
+
+      - name: Gerar executável (PyInstaller)
+        run: >
+          uv run pyinstaller --onefile --windowed --name IA_Judicial
+          --add-data "prompts;prompts"
+          --collect-data rapidocr_onnxruntime
+          --collect-all onnxruntime
+          main.py
+
+      - name: Publicar artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: IA_Judicial-windows
+          path: dist/IA_Judicial.exe

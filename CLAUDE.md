@@ -2,6 +2,15 @@
 
 Sistema para auxiliar **um juiz** (usuário leigo, Windows): seleciona PDFs escaneados de um caso numa janela simples e recebe um `.docx` de resposta (modo **Análise** ou **Minuta de decisão**).
 
+## Skills do projeto (use-as!)
+
+Há skills em `.claude/skills/` cobrindo as partes críticas — invoque a skill correspondente ANTES de trabalhar na área:
+
+- **`provedores-llm`** — ao mexer em `providers/` ou em qualquer chamada às APIs (modelos corretos, prompt caching, erros, custo).
+- **`etapas-pipeline`** — ao mexer em `pipeline/` ou `prompts/` (contrato das etapas, prompts congelados, anti-alucinação).
+- **`verificar-sistema`** — ao concluir qualquer implementação (roteiro de verificação por componente).
+- **`empacotar-windows`** — ao mexer no workflow de build ou depurar o `.exe` (hidden imports do OCR, caminhos no bundle).
+
 ## Regras do projeto
 
 - **Leia `PLANO.md` antes de implementar qualquer coisa** — ele contém a arquitetura aprovada, a estrutura de diretórios, as decisões técnicas com justificativa e a ordem de implementação. Não desvie do plano sem registrar o motivo.

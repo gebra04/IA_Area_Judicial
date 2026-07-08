@@ -53,7 +53,44 @@ Ver `PLANO.md` para a arquitetura completa e `.claude/skills/` para as convenç�
 
 ### Build do executável Windows
 
-O `.exe` só pode ser gerado num Windows (PyInstaller não cruza-compila). Isso acontece automaticamente via GitHub Actions (`.github/workflows/build-windows.yml`), disparado ao criar uma tag `v*` ou manualmente (`workflow_dispatch`). O artifact `IA_Judicial-windows` fica disponível na aba Actions do repositório.
+O `.exe` só pode ser gerado num Windows (PyInstaller não cruza-compila). Há duas formas:
+
+**Automática (GitHub Actions):** o workflow `.github/workflows/build-windows.yml` roda num runner Windows, disparado ao criar uma tag `v*` ou manualmente (aba **Actions** do repositório → "Run workflow"). O artifact `IA_Judicial-windows` fica disponível para download ali mesmo.
+
+**Manual (direto numa máquina Windows, ex.: a do próprio juiz):**
+
+1. Instalar o Git: https://git-scm.com/download/win (aceitar as opções padrão do instalador).
+
+2. Instalar o uv — abrir o **PowerShell** e rodar:
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
+   Fechar e reabrir o PowerShell depois (para o PATH atualizar). O uv já baixa o Python 3.12 sozinho — não precisa instalar Python separadamente.
+
+3. Clonar o repositório:
+   ```powershell
+   git clone https://github.com/gebra04/IA_Area_Judicial.git
+   cd IA_Area_Judicial
+   ```
+
+4. Instalar as dependências (inclui o PyInstaller):
+   ```powershell
+   uv sync --all-groups
+   ```
+
+5. Gerar o `.exe`:
+   ```powershell
+   uv run pyinstaller --onefile --windowed --name IA_Judicial `
+     --add-data "prompts;prompts" `
+     --collect-data rapidocr_onnxruntime `
+     --collect-all onnxruntime `
+     main.py
+   ```
+   (o backtick `` ` `` é o "continua na próxima linha" do PowerShell — pode colar tudo numa linha só sem eles também.)
+
+   O executável final fica em `dist\IA_Judicial.exe`. Esse é o único arquivo que o juiz precisa usar — pode copiá-lo para a área de trabalho dele, não precisa levar o resto da pasta do projeto.
+
+6. Rodar (duplo-clique em `IA_Judicial.exe`) e configurar a chave de API na tela que abre na primeira execução (ver "Uso (juiz)" acima).
 
 ## Estrutura
 

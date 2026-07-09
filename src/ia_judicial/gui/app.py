@@ -3,6 +3,8 @@
 O pipeline roda numa thread separada para a janela não travar; a
 comunicação de progresso/erro/resultado com a UI é feita por uma fila,
 consumida periodicamente pelo loop principal do Tkinter (`root.after`).
+
+Cada PDF selecionado é um processo distinto e gera um .docx próprio.
 """
 
 from __future__ import annotations
@@ -15,12 +17,13 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from ia_judicial.config import Config, carregar_config, salvar_config
-from ia_judicial.output.docx_writer import gerar_docx
-from ia_judicial.pipeline.runner import ErroPipeline, executar_pipeline
+from ia_judicial.pipeline.runner import ErroPipeline, executar_lote
 
 _NOMES_ETAPA = {
-    "conversao": "Convertendo PDFs (OCR)",
+    "conversao": "Convertendo PDF (OCR)",
+    "triagem": "Identificando a fase processual",
     "analise": "Analisando o caso",
+    "jurisprudencia": "Pesquisando jurisprudência na internet",
     "redacao": "Redigindo o documento",
     "revisao": "Revisando o resultado",
 }
@@ -100,7 +103,7 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("IA Área Judicial")
-        self.geometry("560x420")
+        self.geometry("580x480")
         self.resizable(False, False)
 
         self._config = carregar_config()
@@ -117,7 +120,10 @@ class App(tk.Tk):
         quadro = ttk.Frame(self, padding=15)
         quadro.pack(fill="both", expand=True)
 
-        ttk.Label(quadro, text="1. Selecione os PDFs do caso").pack(anchor="w")
+        ttk.Label(
+            quadro,
+            text="1. Selecione os PDFs — cada PDF é um processo e gera um documento próprio",
+        ).pack(anchor="w")
         quadro_pdfs = ttk.Frame(quadro)
         quadro_pdfs.pack(fill="x", pady=(2, 10))
         self._lista_pdfs = tk.Listbox(quadro_pdfs, height=6)
@@ -145,7 +151,7 @@ class App(tk.Tk):
         ttk.Label(quadro, text="3. Provedor de IA").pack(anchor="w")
         self._var_provedor = tk.StringVar(value=self._config.provedor_padrao)
         quadro_provedor = ttk.Frame(quadro)
-        quadro_provedor.pack(fill="x", pady=(2, 10))
+        quadro_provedor.pack(fill="x", pady=(2, 5))
         ttk.Radiobutton(
             quadro_provedor, text="Gemini (gratuito)", variable=self._var_provedor, value="gemini"
         ).pack(side="left")
@@ -156,17 +162,25 @@ class App(tk.Tk):
             side="right"
         )
 
+        self._var_jurisprudencia = tk.BooleanVar(value=self._config.buscar_jurisprudencia)
+        ttk.Checkbutton(
+            quadro,
+            text="Pesquisar jurisprudência na internet (opcional — sujeito a limites/custo)",
+            variable=self._var_jurisprudencia,
+            command=self._salvar_preferencia_jurisprudencia,
+        ).pack(anchor="w", pady=(0, 10))
+
         self._barra_progresso = ttk.Progressbar(quadro, mode="determinate", maximum=1.0)
         self._barra_progresso.pack(fill="x", pady=(10, 5))
         self._label_status = ttk.Label(quadro, text="Pronto.")
         self._label_status.pack(anchor="w")
 
-        self._botao_gerar = ttk.Button(quadro, text="Gerar documento", command=self._iniciar_pipeline)
+        self._botao_gerar = ttk.Button(quadro, text="Gerar documentos", command=self._iniciar_pipeline)
         self._botao_gerar.pack(pady=(15, 0))
 
     def _adicionar_pdfs(self) -> None:
         caminhos = filedialog.askopenfilenames(
-            title="Selecione os PDFs do caso", filetypes=[("PDF", "*.pdf")]
+            title="Selecione os PDFs (um por processo)", filetypes=[("PDF", "*.pdf")]
         )
         for caminho in caminhos:
             if Path(caminho) not in self._pdfs:
@@ -186,9 +200,13 @@ class App(tk.Tk):
         self._config = config
         self._var_provedor.set(config.provedor_padrao)
 
+    def _salvar_preferencia_jurisprudencia(self) -> None:
+        self._config.buscar_jurisprudencia = self._var_jurisprudencia.get()
+        salvar_config(self._config)
+
     def _iniciar_pipeline(self) -> None:
         if not self._pdfs:
-            messagebox.showwarning("Nenhum PDF selecionado", "Adicione ao menos um PDF do caso.")
+            messagebox.showwarning("Nenhum PDF selecionado", "Adicione ao menos um PDF.")
             return
         if not self._config.configurada():
             messagebox.showwarning("Configuração pendente", "Configure uma chave de API primeiro.")
@@ -202,25 +220,31 @@ class App(tk.Tk):
         pdfs = list(self._pdfs)
         modo = self._var_modo.get()
         provedor = self._var_provedor.get()
+        buscar = self._var_jurisprudencia.get()
 
         thread = threading.Thread(
             target=self._rodar_pipeline_em_thread,
-            args=(pdfs, modo, provedor),
+            args=(pdfs, modo, provedor, buscar),
             daemon=True,
         )
         thread.start()
 
-    def _rodar_pipeline_em_thread(self, pdfs: list[Path], modo: str, provedor: str) -> None:
-        def on_progress(etapa: str, fracao: float) -> None:
-            self._fila_eventos.put(("progresso", etapa, fracao))
+    def _rodar_pipeline_em_thread(
+        self, pdfs: list[Path], modo: str, provedor: str, buscar: bool
+    ) -> None:
+        def on_progress(etapa: str, fracao: float, rotulo: str) -> None:
+            self._fila_eventos.put(("progresso", etapa, fracao, rotulo))
 
         try:
-            resultado = executar_pipeline(
-                pdfs, modo=modo, provedor=provedor, config=self._config, on_progress=on_progress
+            casos = executar_lote(
+                pdfs,
+                modo=modo,
+                provedor=provedor,
+                buscar_jurisprudencia=buscar,
+                config=self._config,
+                on_progress=on_progress,
             )
-            nome_caso = pdfs[0].stem
-            caminho_docx = gerar_docx(resultado, Path(self._config.pasta_saida), nome_caso)
-            self._fila_eventos.put(("sucesso", caminho_docx))
+            self._fila_eventos.put(("concluido", casos))
         except ErroPipeline as e:
             self._fila_eventos.put(("erro", str(e)))
         except Exception as e:  # segurança: nunca deixar um traceback cru chegar à GUI
@@ -238,23 +262,56 @@ class App(tk.Tk):
     def _tratar_evento(self, evento: tuple) -> None:
         tipo = evento[0]
         if tipo == "progresso":
-            _, etapa, fracao = evento
+            _, etapa, fracao, rotulo = evento
             self._barra_progresso["value"] = fracao
-            self._label_status.config(text=_NOMES_ETAPA.get(etapa, etapa))
-        elif tipo == "sucesso":
-            _, caminho_docx = evento
+            self._label_status.config(
+                text=f"{rotulo} — {_NOMES_ETAPA.get(etapa, etapa)}"
+            )
+        elif tipo == "concluido":
+            _, casos = evento
             self._barra_progresso["value"] = 1.0
-            self._label_status.config(text=f"Concluído: {caminho_docx.name}")
             self._botao_gerar.config(state="normal")
-            if messagebox.askyesno(
-                "Documento gerado", f"Documento gerado em:\n{caminho_docx}\n\nAbrir agora?"
-            ):
-                webbrowser.open(caminho_docx.as_uri())
+            self._mostrar_resultado_lote(casos)
         elif tipo == "erro":
             _, mensagem = evento
             self._label_status.config(text="Erro.")
             self._botao_gerar.config(state="normal")
-            messagebox.showerror("Erro ao gerar documento", mensagem)
+            messagebox.showerror("Erro ao gerar documentos", mensagem)
+
+    def _mostrar_resultado_lote(self, casos: list) -> None:
+        sucessos = [c for c in casos if c.erro is None]
+        falhas = [c for c in casos if c.erro is not None]
+
+        self._label_status.config(
+            text=f"Concluído: {len(sucessos)} documento(s) gerado(s)"
+            + (f", {len(falhas)} falha(s)" if falhas else "")
+        )
+
+        linhas = []
+        if sucessos:
+            linhas.append("Documentos gerados:")
+            linhas.extend(f"  • {c.caminho_docx.name}" for c in sucessos)
+        if falhas:
+            linhas.append("\nFalharam:")
+            linhas.extend(f"  • {c.caminho_pdf.name}: {c.erro}" for c in falhas)
+
+        if not sucessos:
+            messagebox.showerror("Nenhum documento gerado", "\n".join(linhas))
+            return
+
+        if len(sucessos) == 1:
+            if messagebox.askyesno(
+                "Documento gerado",
+                "\n".join(linhas) + f"\n\nSalvo em:\n{sucessos[0].caminho_docx}\n\nAbrir agora?",
+            ):
+                webbrowser.open(sucessos[0].caminho_docx.as_uri())
+        else:
+            pasta = sucessos[0].caminho_docx.parent
+            if messagebox.askyesno(
+                "Documentos gerados",
+                "\n".join(linhas) + f"\n\nPasta de saída:\n{pasta}\n\nAbrir a pasta agora?",
+            ):
+                webbrowser.open(pasta.as_uri())
 
 
 def main() -> None:

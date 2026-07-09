@@ -38,13 +38,3 @@ def converter_pdf(caminho_pdf: Path, motor: OCREngine | None = None) -> str:
     texto = motor.pdf_para_texto(caminho_pdf)
     caminho_cache.write_text(texto, encoding="utf-8")
     return texto
-
-
-def converter_pdfs(caminhos_pdf: list[Path], motor: OCREngine | None = None) -> str:
-    """Converte vários PDFs e concatena o resultado, identificando cada documento."""
-    motor = motor or LocalOCREngine()
-    partes = []
-    for caminho in caminhos_pdf:
-        texto = converter_pdf(caminho, motor)
-        partes.append(f"# Documento: {caminho.name}\n\n{texto}")
-    return "\n\n---\n\n".join(partes)

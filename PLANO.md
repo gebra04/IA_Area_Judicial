@@ -93,3 +93,35 @@ IA_Area_Judicial/
 - Pesquisa de jurisprudência/RAG (v2 — interface pronta).
 - Assinatura digital de código do .exe (Windows SmartScreen vai alertar "editor desconhecido"; instruir o juiz a clicar "Executar assim mesmo").
 - Processamento em lote de múltiplos casos simultâneos.
+
+---
+
+## Revisão v1.1 (jul/2026) — pós-feedback do teste real no Windows
+
+Feedback do juiz: o sistema propunha fundamentação para questões **já resolvidas**; a formatação do .docx quebrava com `**`; faltava identificar a fase processual e o pendente; faltava analisar a sentença existente; faltava jurisprudência da internet; e todos os PDFs viravam um único arquivo quando cada PDF é um processo distinto.
+
+### Pipeline revisado (por PDF)
+
+```
+executar_lote(pdfs, modo, provedor, buscar_jurisprudencia, ...)
+  para cada PDF (processo distinto):
+    1. conversao       – OCR/cache individual
+    2. triagem         – classifica fase (conhecimento|interlocutoria|recursal|execucao)
+                         + o que está PENDENTE + sentença nos autos (LLM)
+    3. analise         – guiada pela triagem; foca no pendente; disseca sentença se houver
+    4. jurisprudencia  – OPCIONAL: busca web nativa do LLM (Gemini grounding /
+                         Claude web search) p/ questões pendentes, com fontes/URLs
+    5. redacao         – prompt por modo; na minuta, por fase (4 prompts)
+    6. revisao         – confere fontes das citações e escopo restrito ao pendente
+    7. docx            – 1 arquivo por PDF, salvo assim que o caso conclui
+```
+
+### Decisões registradas
+
+- **1 .docx por PDF** — cada PDF é um processo; `executar_pipeline` roda um caso, `executar_lote` é o laço explícito por cima (mantém o pipeline sequencial auditável). Um PDF que falha **não aborta o lote**; `converter_pdfs` (concatenação) foi removido.
+- **`LLMProvider.generate_com_busca`** (método novo, retorna `RespostaComFontes` com texto + fontes) em vez de flag em `generate` — retorno diferente, zero risco de regressão nas etapas existentes.
+- **Busca web OFF por padrão** (Claude cobra por busca; Gemini grounding tem cota free separada); toggle persistido em `config.json` (`buscar_jurisprudencia`).
+- **Exceção controlada ao anti-alucinação:** os prompts de redação só podem citar jurisprudência que conste na seção "Jurisprudência encontrada (fontes da web)" do material, sempre com URL; sem essa seção, nenhuma citação. A revisão confere isso.
+- **Análise: prompt único parametrizado** pela triagem (fase entra como conteúdo volátil — não quebra congelamento/caching). **Minuta: 4 prompts por fase** (o gênero textual muda). Escolher entre arquivos congelados não quebra caching.
+- **Triagem que não parseia:** 1 retry, depois erro legível — nunca fallback silencioso de fase.
+- **docx_writer** reescrito em duas camadas (inline + bloco): negrito/itálico/código em qualquer contexto, listas numeradas, citações, separadores; `**` não pareado fica literal. Cabeçalho traz a fase; seção final lista as fontes de jurisprudência.

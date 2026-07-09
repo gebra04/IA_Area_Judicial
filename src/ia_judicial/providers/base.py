@@ -7,10 +7,27 @@ diretamente. Isso permite trocar de provedor sem tocar nas etapas.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 
 
 class ErroProvedor(Exception):
     """Erro de alto nível, com mensagem legível para exibir ao juiz na GUI."""
+
+
+@dataclass
+class Fonte:
+    """Uma fonte da web citada numa resposta com busca."""
+
+    titulo: str
+    url: str
+
+
+@dataclass
+class RespostaComFontes:
+    """Resposta de uma chamada com busca web: texto + fontes citadas."""
+
+    texto: str
+    fontes: list[Fonte] = field(default_factory=list)
 
 
 class LLMProvider(ABC):
@@ -24,3 +41,12 @@ class LLMProvider(ABC):
                   sempre a última coisa enviada ao modelo.
         """
         raise NotImplementedError
+
+    def generate_com_busca(self, system: str, conteudo: str) -> RespostaComFontes:
+        """Como generate(), mas com a ferramenta de busca web nativa do provedor.
+
+        Tem custo/cota diferentes de generate() - usada apenas pela etapa
+        opcional de pesquisa de jurisprudência. Provedores sem suporte a busca
+        herdam este default e falham com mensagem legível.
+        """
+        raise ErroProvedor("Este provedor não suporta busca na web.")

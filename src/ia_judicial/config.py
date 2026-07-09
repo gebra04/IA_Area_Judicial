@@ -46,6 +46,7 @@ class Config:
     pasta_saida: str = str(DIRETORIO_SAIDA_PADRAO)
     modelo_gemini: str = "gemini-flash-latest"
     modelo_claude: str = "claude-sonnet-5"
+    buscar_jurisprudencia: bool = False
 
     def chave_do_provedor(self, provedor: str) -> str:
         if provedor == "gemini":
